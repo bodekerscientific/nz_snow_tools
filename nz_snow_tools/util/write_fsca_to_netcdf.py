@@ -6,6 +6,7 @@ import netCDF4 as nc
 from time import strftime, gmtime
 import numpy as np
 
+from nz_snow_tools.util.utils import nztm_to_wgs84
 
 def create_ncvar_temperaure(ds, no_time=False):
     if no_time == False:
@@ -157,7 +158,7 @@ def create_lat_lons_for_NZTMgrid(extent_w=1.2e6, extent_e=1.4e6, extent_n=5.13e6
     x_centres = np.arange(extent_w + resolution / 2, extent_e, resolution)
     y_centres = np.arange(extent_s + resolution / 2, extent_n, resolution)
     y_array, x_array = np.meshgrid(y_centres, x_centres, indexing='ij')
-    lat_array, lon_array = nztm_to_wgs84(y_array, x_array)
+    lon_array, lat_array = nztm_to_wgs84(y_array, x_array)
     return lat_array, lon_array
 
 
@@ -181,7 +182,6 @@ def write_nztm_grids_to_netcdf(fname, list_of_data_arrays, var_names, datetime_l
     ds = nc.Dataset(fname, 'w')
 
     # add common attributes
-    ds.institution = "Bodeker Scientific"
     ds.title = ''
     ds.source = ''
 
@@ -282,17 +282,12 @@ def setup_nztm_grid_netcdf(fname, list_of_data_arrays, var_names, datetime_list,
 
     # add common attributes
     ds.created = strftime("%Y-%m-%d %H:%M:%S", gmtime())
-    if no_time == False:
-        ds.featureType = "timeSeries"
-    else:
-        ds.comment = 'timestamp {}'.format(datetime_list.strftime('%Y%m%d%H%M'))
-
 
     if no_time == False:
         ds.createDimension('time', )
         t = ds.createVariable('time', 'f8', ('time',))
         t.long_name = "time"
-        t.units = 'days since 1900-01-01 00:00:00'
+        t.units = 'hours since 1970-01-01 00:00:00'
         t[:] = nc.date2num(datetime_list, units=t.units)
 
     ds.createDimension('northing', len(northings))

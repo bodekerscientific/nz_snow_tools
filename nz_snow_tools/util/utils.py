@@ -2,8 +2,7 @@
 a collection of utilities to handle dates / grids etc to support snow model
 """
 from __future__ import division
-# import os
-# # os.environ['PROJ_LIB']=r'C:\miniconda\envs\nz_snow27\Library\share'
+
 import datetime
 import numpy as np
 from matplotlib.path import Path
@@ -39,7 +38,7 @@ def convert_unix_time_seconds_to_dt(uts_list):
     """
     dt_list = []
     for i in range(len(uts_list)):
-        dt_list.append(datetime.datetime.utcfromtimestamp(uts_list[i]))
+        dt_list.append(datetime.datetime.fromtimestamp(uts_list[i],datetime.UTC).replace(tzinfo=None))
     return dt_list
 
 
@@ -51,7 +50,7 @@ def make_regular_timeseries(start_dt, stop_dt, num_secs):
     :param num_secs: number of seconds in timestep required
     :return: list of datetime objects between
     """
-    epoch = datetime.datetime.utcfromtimestamp(0)
+    epoch = datetime.datetime.fromtimestamp(0,datetime.UTC).replace(tzinfo=None)
     st = (start_dt - epoch).total_seconds()
     et = (stop_dt - epoch).total_seconds()
     new_timestamp = np.linspace(st, et, int((et - st) / num_secs + 1))
@@ -286,6 +285,7 @@ def daily_to_hourly_swin_grids_new(swin_grid, lats, lons, hourly_dt, single_dt=F
     converts daily mean SW into hourly using TOA rad, applying
 
     :param hi_res_sw_rad: daily sw in data with dimension [time,y,x]
+    :param hourly_dt timezone naive datetime
     :return:
     """
     if single_dt == True:  # assume is 2d and add a time dimension on the start
@@ -401,7 +401,7 @@ def nztm_to_wgs84(in_y, in_x):
     updated to pyproj2 style https://pyproj4.github.io/pyproj/stable/gotchas.html#upgrade-transformer
     """
     transformer = Transformer.from_crs('EPSG:2193', 'EPSG:4326')
-    out_x, out_y = transformer.transform(in_x, in_y)
+    out_y, out_x = transformer.transform(in_y, in_x)
     return out_y, out_x
 
 
@@ -410,7 +410,7 @@ def wgs84_to_nztm(in_y, in_x):
     updated to pyproj2 style https://pyproj4.github.io/pyproj/stable/gotchas.html#upgrade-transformer
     """
     transformer = Transformer.from_crs('EPSG:4326','EPSG:2193')
-    out_x, out_y = transformer.transform(in_x, in_y)
+    out_y, out_x = transformer.transform(in_y, in_x)
     return out_y, out_x
 
 
@@ -461,7 +461,7 @@ def calc_toa(lat_ref, lon_ref, hourly_dt):
     calculate top of atmopshere radiation for given lat, lon and datetime
     :param lat_ref:
     :param lon_ref:
-    :param hourly_dt:
+    :param hourly_dt: timezone naive datetime that is in the local_time as specified by the timezone variable
     :return:
     """
     dtstep = (hourly_dt[1] - hourly_dt[0]).total_seconds()
@@ -505,12 +505,18 @@ def setup_nztm_dem(dem_file, extent_w=1.2e6, extent_e=1.4e6, extent_n=5.13e6, ex
     """
     from PIL import Image
     if dem_file is not None:
-        nztm_dem = Image.open(dem_file)
-        if origin == 'bottomleft':
-            # np.array(nztm_dem).shape is (1240L, 800L) but origin is in NW corner. Move to SW to align with increasing Easting and northing.
-            nztm_dem = np.flipud(np.array(nztm_dem))
-        if origin == 'topleft':
-            nztm_dem = np.array(nztm_dem)
+        if dem_file.split('.')[-1] == 'tif':
+            nztm_dem = Image.open(dem_file)
+            if origin == 'bottomleft':
+                # origin of image files are in NW corner. Move to SW to align with increasing Easting and northing.
+                nztm_dem = np.flipud(np.array(nztm_dem))
+            if origin == 'topleft':
+                nztm_dem = np.array(nztm_dem)
+        elif dem_file.split('.')[-1] == 'npy':
+            if origin == 'bottomleft':
+                nztm_dem = np.load(dem_file)  # if is numpy array assume it already has origin in bottom left (SW corner)
+            if origin == 'topleft':
+                nztm_dem = np.flipud(np.load(dem_file) )
     else:
         nztm_dem = None
     # extent_w = 1.2e6
@@ -639,15 +645,18 @@ def basemap_interp(datain, xin, yin, xout, yout, interpolation='NearestNeighbour
        neighbour interpolation or bilinear interpolation (of order 1)'
 
        This is an extract from the basemap module (truncated)
+
+       https://github.com/matplotlib/basemap/blob/3646ba1122a52cea0779b7e08dd1036a1b7ff200/packages/basemap/src/mpl_toolkits/basemap/__init__.py#L4882
+
     """
 
     # Mesh Coordinates so that they are both 2D arrays
-    xout, yout = np.meshgrid(xout, yout)
+    # xout, yout = np.meshgrid(xout, yout)
+    # ensure that coordiates are both 2D arrays
+    assert xout.shape == yout.shape
+    assert xout.ndim == 2
 
     # compute grid coordinates of output grid.
-    delx = xin[1:] - xin[0:-1]
-    dely = yin[1:] - yin[0:-1]
-
     xcoords = (len(xin) - 1) * (xout - xin[0]) / (xin[-1] - xin[0])
     ycoords = (len(yin) - 1) * (yout - yin[0]) / (yin[-1] - yin[0])
 
